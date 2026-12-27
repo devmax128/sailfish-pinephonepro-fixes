@@ -30,4 +30,4 @@ config() { # sensor width height ae_target controls
     echo "$S: $V ${OW}x${OH}"
 }
 config imx258 2104 1560 42 analogue_gain=300,digital_gain=1024
-config ov8858 1632 1224 60 analogue_gain=300
+config ov8858 1632 1224 48 analogue_gain=300

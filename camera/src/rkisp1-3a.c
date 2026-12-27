@@ -25,7 +25,7 @@
 #include <linux/rkisp1-config.h>
 
 #define NBUF 4
-#define MAX_SLOW 2
+#define MAX_SLOW 1              /* 1 keeps the full frame rate; 2 allows half of it in the dark */
 #define AE_TARGET 42.0          /* linear mean, 0..255; override with TARGET */
 #define MAX_DIGITAL 3.0         /* extra digital gain once everything else is used up */
 
@@ -110,7 +110,7 @@ static double analogue_max(const struct sensor *s)
     return s->smia ? 512.0 / (512 - s->gain_max) : (double)s->gain_max / s->gain_min;
 }
 
-/* longest exposure: up to MAX_SLOW frame times, i.e. half the frame rate */
+/* longest exposure: up to MAX_SLOW frame times */
 static int max_lines(const struct sensor *s)
 {
     int extra = s->vblank_max - s->vblank;
