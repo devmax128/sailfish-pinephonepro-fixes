@@ -1,0 +1,111 @@
+--- a/capture/CaptureView.qml
++++ b/capture/CaptureView.qml
+@@ -36,3 +36,3 @@
+ 
+-        return (720 + camera.orientation + rotation) % 360
++        return (720 + camOrientation + rotation) % 360
+     }
+@@ -102,5 +102,5 @@
+ 
+-    readonly property bool _mirrorViewfinder: camera.position === Camera.FrontFace
+-    readonly property bool _horizontalMirror: _mirrorViewfinder && camera.orientation % 180 == 0
+-    readonly property bool _verticalMirror: _mirrorViewfinder && camera.orientation % 180 != 0
++    readonly property bool _mirrorViewfinder: camPosition === Camera.FrontFace
++    readonly property bool _horizontalMirror: _mirrorViewfinder && camOrientation % 180 == 0
++    readonly property bool _verticalMirror: _mirrorViewfinder && camOrientation % 180 != 0
+ 
+@@ -173,3 +173,9 @@
+ 
++    // PinePhone Pro: the V4L2 backend reports neither position nor orientation
++    readonly property int camPosition: Settings.deviceId === "/dev/video1" ? Camera.FrontFace : Camera.BackFace
++    readonly property int camOrientation: 270
++
++    // The rkisp1 media pipeline is configured beforehand with this fixed size
+     function _pickViewfinderResolution(resolutions, aspectRatio) {
++        return "1280x960"
+         var ratio
+@@ -208,2 +214,3 @@
+     function _pickResolution(resolutions, aspectRatio) {
++        return "1280x960"
+ 
+@@ -270,4 +277,4 @@
+         camera.deviceId = Settings.deviceId
+-        Settings.global.position = camera.position
+-        if (camera.position === Camera.BackFace) {
++        Settings.global.position = (Settings.deviceId === "/dev/video1" ? Camera.FrontFace : Settings.deviceId === "/dev/video5" ? Camera.BackFace : Camera.UnspecifiedPosition)
++        if (Settings.global.position === Camera.BackFace) {
+             Settings.global.previousBackFacingDeviceId = camera.deviceId
+@@ -450,2 +457,7 @@
+ 
++            // The V4L2 source never emits imageExposed: give the feedback right away
++            if (camera.imageCapture.ready) {
++                shutterEvent.play()
++                captureAnimation.start()
++            }
+             camera.imageCapture.captureToLocation(Settings.photoCapturePath('jpg'))
+@@ -540,6 +552,6 @@
+                     var device = QtMultimedia.availableCameras[i]
+-                    if (!hasFrontFace && device.position === Camera.FrontFace) {
++                    if (!hasFrontFace && (device.deviceId === "/dev/video1" ? Camera.FrontFace : device.deviceId === "/dev/video5" ? Camera.BackFace : Camera.UnspecifiedPosition) === Camera.FrontFace) {
+                         hasFrontFace = true
+                         frontFacingDeviceId = device.deviceId
+-                    } else if (device.position === Camera.BackFace) {
++                    } else if ((device.deviceId === "/dev/video1" ? Camera.FrontFace : device.deviceId === "/dev/video5" ? Camera.BackFace : Camera.UnspecifiedPosition) === Camera.BackFace) {
+                         hasBackFace = true
+@@ -574,7 +586,2 @@
+                 // moving the device until it's safe again.
+-                if (camera.exposure.exposureMode == Camera.ExposureHDR) {
+-                    shutterEvent.play()
+-                    captureAnimation.start()
+-                }
+-
+                 camera.unlockAutoFocus()
+@@ -589,8 +596,2 @@
+             onImageExposed: {
+-                if (camera.exposure.exposureMode != Camera.ExposureHDR) {
+-                    shutterEvent.play()
+-                    captureAnimation.start()
+-                } else {
+-                    flashAnimation.start()
+-                }
+             }
+@@ -649,6 +650,3 @@
+                 var resolutions = CameraConfigs.supportedViewfinderResolutions
+-                if (resolutions.length > 0) {
+-                    return _pickViewfinderResolution(resolutions, Settings.aspectRatio)
+-                }
+-                return "-1x-1"
++                return _pickViewfinderResolution(resolutions, Settings.aspectRatio)
+             }
+@@ -692,2 +690,20 @@
+         value: camera
++    }
++
++    // Counter-clockwise; imx258 reports 270 but its driver already flips 180
++    Binding {
++        target: captureView.viewfinder
++        property: "orientation"
++        value: 90
++    }
++    // The V4L2 backend does not mirror the front camera preview
++    Scale {
++        id: previewMirror
++        xScale: Settings.deviceId === "/dev/video1" ? -1 : 1
++        origin.x: captureView.viewfinder ? captureView.viewfinder.width / 2 : 0
++    }
++    Binding {
++        target: captureView.viewfinder
++        property: "transform"
++        value: previewMirror
+     }
+--- a/capture/CaptureOverlay.qml
++++ b/capture/CaptureOverlay.qml
+@@ -74,5 +74,5 @@
+     function writeMetaData() {
+-        captureView.captureOrientation = camera.position === Camera.FrontFace
+-                       ? (720 + camera.orientation - _pictureRotation) % 360
+-                       : (720 + camera.orientation + _pictureRotation) % 360
++        captureView.captureOrientation = captureView.camPosition === Camera.FrontFace
++                       ? (720 + 90 - _pictureRotation) % 360
++                       : (720 + 90 + _pictureRotation) % 360
+ 

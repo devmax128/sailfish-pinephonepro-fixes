@@ -1,0 +1,61 @@
+--- a/drivers/power/supply/rk818_battery.c
++++ b/drivers/power/supply/rk818_battery.c
+@@ -267,6 +267,7 @@
+ 	int	fcc_mah;
+ 	int	rsoc;
+ 	int	dsoc;
++	int	low_vol_count;	/* consecutive polls below shutdown voltage */
+ 
+ 	int	chrg_status;
+ 	bool	is_charging;
+@@ -1014,6 +1015,9 @@
+  * ------------------------------------------------------------------------- */
+ 
+ #define CALIB_INTERVAL_MIN	8
++
++/* consecutive low voltage polls before the battery is reported as empty */
++#define LOW_VOL_POLLS		6
+ 
+ static void rk818_periodic_calib(struct rk818_battery *di)
+ {
+@@ -1070,11 +1074,21 @@
+ 	di->rsoc = clamp(di->remain_cap_mah * 100 / DIV(di->fcc_mah), 0, 100);
+ 
+ 	if (di->voltage_avg_mv < di->info->voltage_min_design_uv / 1000) {
+-		dev_dbg(di->dev,
+-			"voltage %d mV below shutdown threshold %u mV\n",
+-			di->voltage_avg_mv, di->info->voltage_min_design_uv / 1000);
+-		di->dsoc = 0;
+-		return;
++		/*
++		 * Load spikes make the voltage sag for a moment on a worn or
++		 * half-charged battery.  Reporting 0% makes userspace power
++		 * off at once, so require the condition to persist.
++		 */
++		if (++di->low_vol_count >= LOW_VOL_POLLS) {
++			dev_warn(di->dev,
++				 "voltage %d mV below shutdown threshold %u mV\n",
++				 di->voltage_avg_mv,
++				 di->info->voltage_min_design_uv / 1000);
++			di->dsoc = 0;
++			return;
++		}
++	} else {
++		di->low_vol_count = 0;
+ 	}
+ 
+ 	di->dsoc = clamp(di->dsoc +
+@@ -2563,8 +2577,11 @@
+ 
+ 	enable_irq_wake(vb_lo_irq);
+ 
+-	di->wq = alloc_ordered_workqueue("rk818-bat",
+-					 WQ_MEM_RECLAIM | WQ_FREEZABLE);
++	/*
++	 * Not freezable: the suspend callback already cancels the work, and with
++	 * a freezable queue it was seen to stop after the first resume.
++	 */
++	di->wq = alloc_ordered_workqueue("rk818-bat", WQ_MEM_RECLAIM);
+ 	if (!di->wq)
+ 		return -ENOMEM;
+ 
